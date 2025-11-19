@@ -44,8 +44,9 @@ public class SecurityConfig {
         http.cors();
 
         // Disable CSRF only for /api/auth/** endpoints
-        http.csrf().ignoringRequestMatchers("/api/auth/**");
-
+        // Disable CSRF for /api/auth/** and /api/ip/**
+        http.csrf().ignoringRequestMatchers("/api/auth/**", "/api/ip/**");
+        http.headers().frameOptions().disable();
         http.authorizeHttpRequests(auth -> auth
                 // Allow unauthenticated access to /api/auth/** and static resources
                 .requestMatchers(

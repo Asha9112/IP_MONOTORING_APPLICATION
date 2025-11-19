@@ -39,17 +39,22 @@ public class IpHealthCheckService {
     public void healthCheckAllIps() {
         List<IpAddress> ips = repository.findAll();
         for (IpAddress ipAddress : ips) {
-            executor.submit(() -> checkAndUpdateStatus(ipAddress));
+            executor.submit(() -> checkAndUpdateStatus(ipAddress.getId())); // Pass only ID!
         }
     }
 
-    private void checkAndUpdateStatus(IpAddress ipAddress) {
-        Long ipId = ipAddress.getId();
+    // Updated method receives only ID and always reloads latest from DB
+    private void checkAndUpdateStatus(Long ipId) {
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
+
+        // Always load latest entity fresh from DB
+        IpAddress latestIpAddress = repository.findById(ipId).orElse(null);
+        if (latestIpAddress == null)
+            return;
 
         boolean isDown;
         try {
-            InetAddress inet = InetAddress.getByName(ipAddress.getIp());
+            InetAddress inet = InetAddress.getByName(latestIpAddress.getIp());
             boolean reachable = inet.isReachable(2000);
             isDown = !reachable;
         } catch (Exception e) {
@@ -57,7 +62,6 @@ public class IpHealthCheckService {
         }
 
         Deque<Boolean> historyDeque = ipStatusHistoryMap.computeIfAbsent(ipId, k -> new ConcurrentLinkedDeque<>());
-
         synchronized (historyDeque) {
             if (historyDeque.size() == MAX_HISTORY_SIZE) {
                 historyDeque.pollFirst();
@@ -72,35 +76,38 @@ public class IpHealthCheckService {
 
         String status;
         if (downCount == MAX_HISTORY_SIZE) {
-            status = "Down"; // continuously down all last 30 pings
+            status = "Down";
         } else if (downCount >= DEGRADED_DOWN_COUNT_THRESHOLD) {
-            status = "Degraded"; // fluctuating with many downs
+            status = "Degraded";
         } else {
-            status = "Online"; // mostly stable online
+            status = "Online";
         }
 
-        String prevStatus = ipAddress.getStatus();
-        ipAddress.setLastChecked(now);
+        String prevStatus = latestIpAddress.getStatus();
+        latestIpAddress.setLastChecked(now);
 
         if (prevStatus == null || !status.equals(prevStatus)) {
-            ipAddress.setStatusChangeCount(ipAddress.getStatusChangeCount() + 1);
-            ipAddress.setLastStatusChangeStart(
-                    ipAddress.getLastStatusChangeEnd() != null ? ipAddress.getLastStatusChangeEnd() : now);
-            ipAddress.setLastStatusChangeEnd(now);
-            ipAddress.setStatus(status);
+            latestIpAddress.setStatusChangeCount(latestIpAddress.getStatusChangeCount() + 1);
+            latestIpAddress.setLastStatusChangeStart(
+                    latestIpAddress.getLastStatusChangeEnd() != null ? latestIpAddress.getLastStatusChangeEnd() : now);
+            latestIpAddress.setLastStatusChangeEnd(now);
+            latestIpAddress.setStatus(status);
         } else {
-            ipAddress.setStatus(status);
+            latestIpAddress.setStatus(status);
         }
 
-        repository.save(ipAddress);
+        // Save only status and timing related fields, preserving location & IP
+        // Ideally, use JPA partial update or a custom method updating only specific
+        // columns
+        repository.save(latestIpAddress);
 
         IpStatusHistory history = new IpStatusHistory();
-        history.setIpId(ipAddress.getId());
-        history.setLocation(ipAddress.getLocation());
-        history.setIp(ipAddress.getIp());
+        history.setIpId(latestIpAddress.getId());
+        history.setLocation(latestIpAddress.getLocation());
+        history.setIp(latestIpAddress.getIp());
         history.setStatus(status);
         history.setCheckedAt(now);
-        history.setStatusChangeCount(ipAddress.getStatusChangeCount());
+        history.setStatusChangeCount(latestIpAddress.getStatusChangeCount());
         historyRepository.save(history);
     }
 }

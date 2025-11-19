@@ -11,7 +11,7 @@ const ipTableBody = document.querySelector("#ipTable tbody");
 
 // Track if edit mode is active (only one edit at a time)
 let isEditing = false;
-let refreshPaused = false; // To pause refresh after save
+let refreshPaused = false; // To pause refresh after save/delete
 
 // Helper fetch wrapper with auth and error handling
 async function fetchWithAuth(url, options = {}) {
@@ -43,8 +43,8 @@ async function renderTable() {
         return; // Skip rendering while editing
     }
     if (refreshPaused) {
-        console.log("Render skipped: refresh paused after save");
-        return; // Skip rendering during pause after save
+        console.log("Render skipped: refresh paused after action");
+        return; // Skip rendering during pause after save/delete
     }
 
     console.log("Fetching IP data for table refresh");
@@ -132,7 +132,7 @@ async function renderTable() {
                 deleteBtn.style.display = 'inline-block';
             };
 
-            // Save button event with immediate UI update, popup, cache-busting, and refresh pause
+            // Save button event (Immediate UI/table update, pause refresh)
             saveBtn.onclick = async () => {
                 const newLoc = locInput.value.trim();
                 const newIp = ipInput.value.trim();
@@ -140,6 +140,14 @@ async function renderTable() {
                     alert("Both Location and IP Address are required.");
                     return;
                 }
+                // Verify session before sending request
+                const currentUser = JSON.parse(sessionStorage.getItem('currentUser'));
+                if (!currentUser || !currentUser.username) {
+                    alert("Session expired. Please login again.");
+                    window.location.href = "auth.html";
+                    return;
+                }
+
                 const formData = new URLSearchParams();
                 formData.append("location", newLoc);
                 formData.append("ip", newIp);
@@ -151,10 +159,9 @@ async function renderTable() {
                 if (updateResponse && updateResponse.ok) {
                     alert("IP address and Location saved successfully!");
 
-                    // Immediate UI update without full re-render
+                    // Immediate UI update
                     locSpan.textContent = newLoc;
                     ipSpan.textContent = newIp;
-
                     locSpan.style.display = '';
                     ipSpan.style.display = '';
                     locInput.style.display = 'none';
@@ -163,35 +170,51 @@ async function renderTable() {
                     saveBtn.style.display = 'none';
                     cancelBtn.style.display = 'none';
                     deleteBtn.style.display = 'inline-block';
-
                     isEditing = false;
 
-                    // Pause refresh for 10 seconds to allow backend commit and user to see update
+                    // Pause auto-refresh, immediately fetch table, resume after 5s
                     refreshPaused = true;
+                    await renderTable();
                     setTimeout(() => {
                         refreshPaused = false;
                         if (!isEditing) {
                             renderTable();
                         }
-                    }, 10000);
+                    }, 5000);
                 } else {
                     alert("Failed to update IP address.");
                 }
             };
 
-            // Delete button event
+            // Delete button event (Immediate table update, pause refresh)
             deleteBtn.onclick = async () => {
                 if (isEditing) {
                     alert("Finish current edit before deleting.");
                     return;
                 }
+                // Verify session before sending delete request
+                const currentUser = JSON.parse(sessionStorage.getItem('currentUser'));
+                if (!currentUser || !currentUser.username) {
+                    alert("Session expired. Please login again.");
+                    window.location.href = "auth.html";
+                    return;
+                }
+
                 const confirmDelete = confirm("Are you sure you want to delete this IP?");
                 if (!confirmDelete) return;
                 const deleteResponse = await fetchWithAuth(`http://192.168.3.8:8080/api/ip/${item.id}?username=${encodeURIComponent(currentUser.username)}`, {
                     method: 'DELETE',
                 });
                 if (deleteResponse && deleteResponse.ok) {
-                    renderTable();
+                    // Pause auto-refresh, immediately fetch table, resume after 5s
+                    refreshPaused = true;
+                    await renderTable();
+                    setTimeout(() => {
+                        refreshPaused = false;
+                        if (!isEditing) {
+                            renderTable();
+                        }
+                    }, 5000);
                 } else {
                     alert("Failed to delete IP address.");
                 }
@@ -212,6 +235,13 @@ ipForm.addEventListener("submit", async (e) => {
     const ipRegex = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}$/;
     if (!ipRegex.test(ip)) {
         alert("Please enter a valid IPv4 address.");
+        return;
+    }
+
+    // Verify session before submitting
+    if (!currentUser || !currentUser.username) {
+        alert("Session expired. Please login again.");
+        window.location.href = "auth.html";
         return;
     }
 

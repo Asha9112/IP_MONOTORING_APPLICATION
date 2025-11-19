@@ -30,6 +30,10 @@ public class IpAddressController {
     private final UserRepository userRepository;
     private final IpAddressService ipAddressService;
 
+    // Explicit super admin credentials as constants
+    private static final String SUPER_ADMIN_USERNAME = "Asha";
+    private static final String SUPER_ADMIN_EMAIL = "kalyaniasha2003@gmail.com";
+
     public IpAddressController(IpAddressRepository repo, UserRepository userRepository,
             IpAddressService ipAddressService) {
         this.repo = repo;
@@ -89,7 +93,12 @@ public class IpAddressController {
     public ResponseEntity<?> add(@RequestParam String location, @RequestParam String ip,
             @RequestParam String username) {
         User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !user.getRole().equals("ADMIN")) {
+
+        boolean isSuperAdmin = user != null
+                && user.getUsername().equalsIgnoreCase(SUPER_ADMIN_USERNAME)
+                && user.getEmail().equalsIgnoreCase(SUPER_ADMIN_EMAIL);
+
+        if (user == null || !(user.getRole().equals("ADMIN") || isSuperAdmin)) {
             return ResponseEntity.status(403).body("Forbidden: Only admin can add IP addresses");
         }
 
@@ -115,9 +124,15 @@ public class IpAddressController {
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteIp(@PathVariable Long id, @RequestParam String username) {
         User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !user.getRole().equals("ADMIN")) {
+
+        boolean isSuperAdmin = user != null
+                && user.getUsername().equalsIgnoreCase(SUPER_ADMIN_USERNAME)
+                && user.getEmail().equalsIgnoreCase(SUPER_ADMIN_EMAIL);
+
+        if (user == null || !(user.getRole().equals("ADMIN") || isSuperAdmin)) {
             return ResponseEntity.status(403).body("Forbidden: Only admin can delete IP addresses");
         }
+
         if (!repo.existsById(id)) {
             return ResponseEntity.notFound().build();
         }
@@ -136,7 +151,12 @@ public class IpAddressController {
             @RequestParam String ip,
             @RequestParam String username) {
         User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !user.getRole().equals("ADMIN")) {
+
+        boolean isSuperAdmin = user != null
+                && user.getUsername().equalsIgnoreCase(SUPER_ADMIN_USERNAME)
+                && user.getEmail().equalsIgnoreCase(SUPER_ADMIN_EMAIL);
+
+        if (user == null || !(user.getRole().equals("ADMIN") || isSuperAdmin)) {
             return ResponseEntity.status(403).body("Forbidden: Only admin can update IP addresses");
         }
         return repo.findById(id)
